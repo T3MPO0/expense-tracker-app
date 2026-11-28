@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Трекер расходов</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Трекер расходов</h1>
+      <div class="balance">
+        <span>Всего потрачено</span>
+        <strong id="total">…</strong>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="panel">
+        <h2>Новый расход</h2>
+        <form id="expense">
+          <label>Сумма, ₽
+            <input name="rubles" type="number" inputmode="decimal" placeholder="0,00"
+                   min="0.01" max="9999999999.99" step="0.01" required>
+          </label>
+          <label>Категория<select name="category" required></select></label>
+          <label>Дата<input name="day" type="date" required></label>
+          <label>Комментарий<input name="comment" maxlength="300" placeholder="Необязательно"></label>
+          <button disabled>Добавить расход</button>
+        </form>
+      </section>
+
+      <section class="history">
+        <h2>История расходов</h2>
+        <div id="entries">Загрузка…</div>
+      </section>
+    </div>
+    <p id="message" role="status"></p>
+  </main>
+  <script>
+    const form = document.getElementById("expense");
+    const message = document.getElementById("message");
+    const entries = document.getElementById("entries");
+    const addButton = form.querySelector("button");
+    const titles = new Map();
+    const rubles = new Intl.NumberFormat("ru-RU", {style: "currency", currency: "RUB"});
+
+    async function request(path, options) {
+      const response = await fetch(path, options);
+      if (!response.ok) throw new Error("Ошибка запроса (" + response.status + ")");
+      return response;
+    }
+
+    async function refreshExpenses() {
+      const response = await request("/api/expenses");
+      const summary = await response.json();
+      document.getElementById("total").textContent = rubles.format(summary.total_kopeyki / 100);
+      entries.replaceChildren();
+      if (!summary.entries.length) entries.textContent = "Расходов пока нет.";
+
+      for (const expense of summary.entries) {
+        const row = document.createElement("div");
+        row.className = "row";
+        const category = document.createElement("div");
+        category.textContent = titles.get(expense.category) || expense.category;
+        const details = document.createElement("small");
+        details.textContent = [expense.day.split("-").reverse().join("."), expense.comment]
+          .filter(Boolean).join(" · ");
+        category.append(details);
+        const amount = document.createElement("strong");
+        amount.textContent = rubles.format(expense.kopeyki / 100);
+        const remove = document.createElement("button");
+        remove.className = "remove";
+        remove.textContent = "Удалить";
+        remove.onclick = async () => {
+          remove.disabled = true;
+          try {
+            await request("/api/expenses/" + expense.id, {method: "DELETE"});
+            await refreshExpenses();
+            message.textContent = "Расход удалён";
+          } catch (error) {
+            message.textContent = error.message;
+            remove.disabled = false;
+          }
+        };
+        row.append(category, amount, remove);
+        entries.append(row);
+      }
+    }
+
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      addButton.disabled = true;
+      try {
+        await request("/api/expenses", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(Object.fromEntries(new FormData(form)))
+        });
+        form.elements.rubles.value = "";
+        form.elements.comment.value = "";
+        await refreshExpenses();
+        message.textContent = "Расход добавлен";
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        addButton.disabled = false;
+      }
+    };
+
+    async function init() {
+      const today = new Date();
+      today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+      form.elements.day.value = today.toISOString().slice(0, 10);
+      const response = await request("/api/categories");
+      for (const {code, title} of await response.json()) {
+        titles.set(code, title);
+        form.elements.category.add(new Option(title, code));
+      }
+      await refreshExpenses();
+      addButton.disabled = false;
+    }
+
+    init().catch(error => { message.textContent = error.message; });
+  </script>
+</body>
+</html>
