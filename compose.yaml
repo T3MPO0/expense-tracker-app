@@ -1,28 +1,28 @@
+# Compose запускает приложение, PostgreSQL и Redis в отдельных контейнерах.
 services:
   app:
     build: .
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      DATABASE_URL: postgresql://tracker:tracker@db:5432/expenses
-      REDIS_URL: redis://cache:6379/0
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/expenses  # Адрес базы расходов для приложения.
+      REDIS_URL: redis://cache:6379/0  # Адрес Redis, где приложение кэширует сводку расходов.
     depends_on:
       db:
         condition: service_healthy
-      cache:
-        condition: service_started
 
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: expenses
-      POSTGRES_USER: tracker
-      POSTGRES_PASSWORD: tracker
+      POSTGRES_DB: expenses  # Имя базы, которую PostgreSQL создаст при первом запуске с пустым томом.
+      POSTGRES_USER: tracker  # Имя пользователя, которого PostgreSQL создаст при инициализации.
+      POSTGRES_PASSWORD: tracker  # Начальный пароль этого пользователя.
     ports:
+      # pgAdmin на компьютере подключается через порт 5433.
       - "127.0.0.1:5433:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres_data:/var/lib/postgresql/data #чтобы каждый раз не терялись данные при перезапуске контейнера
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro #чтобы при первом запуске контейнера PostgreSQL создавалась таблица расходов
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tracker -d expenses"]
       interval: 3s
@@ -32,5 +32,6 @@ services:
   cache:
     image: redis:7-alpine
 
+# В этом томе расходы сохраняются между запусками контейнера PostgreSQL.
 volumes:
   postgres_data:

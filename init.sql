@@ -1,3 +1,4 @@
+-- При первом запуске с пустым томом PostgreSQL создаёт таблицу для расходов сайта.
 CREATE TABLE expenses (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     kopeyki bigint NOT NULL CHECK (kopeyki > 0),

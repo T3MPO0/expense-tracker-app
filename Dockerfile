@@ -1,3 +1,4 @@
+# Образ содержит Python, зависимости и файлы сайта. При запуске контейнера стартует Uvicorn.
 FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .

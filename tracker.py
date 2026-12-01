@@ -22,7 +22,7 @@ class Expense(BaseModel):
 
 class ExpenseTracker:
     def __init__(self):
-        self.database_url = os.environ["DATABASE_URL"]
+        self.database_url = os.environ["DATABASE_URL"] # URL подключения к базе данных PostgreSQL
         self.cache = Redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=1, socket_timeout=1)
 
     def delete(self, expense_id: int):
@@ -31,6 +31,8 @@ class ExpenseTracker:
 
     def summary(self):
         with psycopg.connect(self.database_url, row_factory=dict_row) as db:
+            # Триггер из init.sql меняет версию при каждой записи в таблицу расходов.
+            # По этой версии ищем в Redis сводку для текущего состояния таблицы.
             version = db.execute("SELECT version FROM expense_cache_version").fetchone()["version"]
             key = f"expenses:{version}"
             try:
@@ -45,9 +47,11 @@ class ExpenseTracker:
             ).fetchall()
 
         for row in rows:
-            row["day"] = row["day"].isoformat()
+            row["day"] = row["day"].isoformat() 
+            # entries - словарь со всеми данными, total_kopeyki - сумма расходов в копейках. 
         result = {"total_kopeyki": sum(row["kopeyki"] for row in rows), "entries": rows}
         try:
+            # Сохраняем готовую сводку на 60 секунд для повторных запросов.
             self.cache.set(key, json.dumps(result), ex=60)
         except RedisError:
             pass
@@ -57,6 +61,7 @@ class ExpenseTracker:
         if expense.category not in CATEGORIES:
             raise ValueError("Неизвестная категория")
         kopeyki = int(expense.rubles * 100)
+        # создание новых строк в таблице расходов и возврат id новой записи.
         with psycopg.connect(self.database_url) as db:
             row = db.execute(
                 "INSERT INTO expenses (kopeyki, category, day, comment) VALUES (%s, %s, %s, %s) RETURNING id",

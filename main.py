@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 
 from categories import CATEGORIES
 from tracker import Expense, ExpenseTracker
@@ -30,11 +30,6 @@ def index():
 @app.get("/static/style.css", response_class=FileResponse)
 def get_styles():
     return FileResponse(ROOT / "static" / "style.css", media_type="text/css")
-
-
-@app.get("/calculator-style", include_in_schema=False)
-def old_client_page():
-    return RedirectResponse("/")
 
 
 @app.get("/api/categories")
