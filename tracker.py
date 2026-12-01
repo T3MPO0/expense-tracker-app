@@ -1,6 +1,12 @@
 from datetime import date
 from decimal import Decimal
-from threading import Lock
+import json
+import os
+
+import psycopg
+from psycopg.rows import dict_row
+from redis import Redis
+from redis.exceptions import RedisError
 
 from pydantic import BaseModel, Field
 
@@ -16,32 +22,44 @@ class Expense(BaseModel):
 
 class ExpenseTracker:
     def __init__(self):
-        self._lock = Lock() #чтобы несколько потоков не изменяли одновременно данные
-        self.expenses = {}
-        self.next_id = 1
+        self.database_url = os.environ["DATABASE_URL"]
+        self.cache = Redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=1, socket_timeout=1)
 
     def delete(self, expense_id: int):
-        with self._lock:
-            self.expenses.pop(expense_id, None)
+        with psycopg.connect(self.database_url) as db:
+            db.execute("DELETE FROM expenses WHERE id = %s", (expense_id,))
 
-    def summary(self): #entries - список всех расходов(со всеми данными), total_kopeyki - общая сумма расходов в копейках
-        with self._lock:
-            rows = list(self.expenses.values())
-        rows.sort(key=lambda row: (row["day"], row["id"]), reverse=True)
-        return {"total_kopeyki": sum(row["kopeyki"] for row in rows), "entries": rows}
+    def summary(self):
+        with psycopg.connect(self.database_url, row_factory=dict_row) as db:
+            version = db.execute("SELECT version FROM expense_cache_version").fetchone()["version"]
+            key = f"expenses:{version}"
+            try:
+                cached = self.cache.get(key)
+                if cached:
+                    return json.loads(cached)
+            except RedisError:
+                pass  # Без Redis читаем расходы из PostgreSQL.
+
+            rows = db.execute(
+                "SELECT id, kopeyki, category, day, comment FROM expenses ORDER BY day DESC, id DESC"
+            ).fetchall()
+
+        for row in rows:
+            row["day"] = row["day"].isoformat()
+        result = {"total_kopeyki": sum(row["kopeyki"] for row in rows), "entries": rows}
+        try:
+            self.cache.set(key, json.dumps(result), ex=60)
+        except RedisError:
+            pass
+        return result
 
     def add(self, expense: Expense) -> int:
         if expense.category not in CATEGORIES:
             raise ValueError("Неизвестная категория")
         kopeyki = int(expense.rubles * 100)
-        with self._lock:
-            expense_id = self.next_id
-            self.next_id += 1
-            self.expenses[expense_id] = {
-                "id": expense_id,
-                "kopeyki": kopeyki,
-                "category": expense.category,
-                "day": expense.day.isoformat(),
-                "comment": expense.comment.strip(),
-            }
-        return expense_id
+        with psycopg.connect(self.database_url) as db:
+            row = db.execute(
+                "INSERT INTO expenses (kopeyki, category, day, comment) VALUES (%s, %s, %s, %s) RETURNING id",
+                (kopeyki, expense.category, expense.day, expense.comment.strip()),
+            ).fetchone()
+        return row[0]
